@@ -1,0 +1,102 @@
+{
+  "id": "root",
+  "type": "row",
+  "background": "canvas",
+  "divider": { "width": 1, "color": "border" },
+  "terminal_padding": [12, 10],
+  "children": [
+    {
+      "id": "sidebar",
+      "type": "column",
+      "size": { "px": 288 },
+      "min": 268,
+      "max": 400,
+      "background": "chrome",
+      "resizable": false,
+      "children": [
+        {
+          "id": "project-actions",
+          "type": "block",
+          "size": { "px": 146 },
+          "content": { "mod": "codrive-project" }
+        },
+        {
+          "id": "spaces",
+          "type": "block",
+          "size": { "weight": 2 },
+          "min": 88,
+          "content": { "mod": "spaces" }
+        },
+        {
+          "id": "agents",
+          "type": "block",
+          "size": { "weight": 1 },
+          "min": 88,
+          "content": { "mod": "agents" }
+        }
+      ]
+    },
+    {
+      "id": "work",
+      "type": "column",
+      "resizable": false,
+      "children": [
+        {
+          "id": "tabs",
+          "type": "block",
+          "size": { "px": 42 },
+          "content": { "mod": "tabs" }
+        },
+        {
+          "id": "work-body",
+          "type": "row",
+          "padding": 8,
+          "gap": 8,
+          "children": [
+            {
+              "id": "main",
+              "type": "block",
+              "content": {
+                "tab": "active",
+                "pane": {
+                  "gap": 8,
+                  "radius": 8,
+                  "background": "background",
+                  "lone": true,
+                  "border": { "width": 1, "color": "border" },
+                  "focus": { "width": 1, "color": "accent" },
+                  "header": { "content": { "mod": "pane" }, "height": 30, "position": "top", "reveal": "always" }
+                }
+              }
+            },
+            {
+              "id": "panel",
+              "type": "column",
+              "hidden": true,
+              "size": { "px": 368 },
+              "min": 280,
+              "max": 720,
+              "children": [
+                {
+                  "id": "panel-body",
+                  "type": "stack",
+                  "active": "changes",
+                  "children": [
+                    { "id": "files", "type": "block", "content": { "mod": "files" } },
+                    { "id": "changes", "type": "block", "content": { "mod": "changes" } }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "status",
+          "type": "block",
+          "size": { "px": 28 },
+          "content": { "mod": "workspace-status" }
+        }
+      ]
+    }
+  ]
+}
