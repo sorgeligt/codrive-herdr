@@ -5,13 +5,18 @@ import test from "node:test";
 const json = path => JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
 const flatten = node => [node, ...(node.children ?? []).flatMap(flatten)];
 
-test("codrive layout mounts project actions and Herdr's Spaces in its sidebar", () => {
+test("codrive layout mounts its sidebar and switches between work, tasks and merge requests", () => {
   const layout = json("../layouts/codrive.json");
   const nodes = flatten(layout);
   assert.equal(new Set(nodes.map(node => node.id)).size, nodes.length, "layout IDs must be unique");
   const sidebar = nodes.find(node => node.id === "sidebar");
-  assert.ok(sidebar.children.some(node => node.content?.mod === "spaces"));
-  assert.ok(sidebar.children.some(node => node.content?.mod === "codrive-project"));
+  assert.deepEqual(sidebar.content, { mod: "codrive-project", props: { view: "sidebar" } });
+  const page = nodes.find(node => node.id === "codrive-page");
+  assert.equal(page.type, "stack");
+  assert.equal(page.active, "work");
+  for (const id of ["tasks", "gitlab"]) {
+    assert.deepEqual(page.children.find(node => node.id === id).content, { mod: "codrive-project", props: { view: id } });
+  }
   assert.equal(json("../mods/codrive-project/mod.json").place, "none", "the mod must not dock into other layouts");
 });
 
