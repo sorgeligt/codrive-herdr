@@ -89,6 +89,18 @@ export function projectRequests(snapshot, { scope = "all", repository = "", sear
   return { groups, repositories, counts: { all: authored.size + review.size, authored: authored.size, review: review.size } };
 }
 
+export function groupByRepository(rows) {
+  const groups = new Map();
+  for (const row of rows) {
+    if (!groups.has(row.path)) groups.set(row.path, []);
+    groups.get(row.path).push(row);
+  }
+  // Preserve the first matching row's order across repositories, and the existing sort within each.
+  return Array.from(groups, ([path, rows]) => ({ path, rows }));
+}
+
+export const displayRepository = (path, group) => group && path.startsWith(`${group}/`) ? path.slice(group.length + 1) : path;
+
 export const emptySnapshot = () => ({ authored: [], review: [], username: "", errors: {} });
 
 export async function gitlabRequest(exec, host, endpoint, extra = []) {

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { attentionReasons, loadAttention } from "../mods/codrive-project/attention.js";
-import { emptySnapshot, externalURL, gitlabConfig, loadGitlab, mergeReadiness, projectRequests, reviewState } from "../mods/codrive-project/gitlab.js";
+import { displayRepository, emptySnapshot, externalURL, gitlabConfig, groupByRepository, loadGitlab, mergeReadiness, projectRequests, reviewState } from "../mods/codrive-project/gitlab.js";
 
 const config = { host: "gitlab.example.test", group: "org/team" };
 const mr = (id, attributes = {}) => ({
@@ -77,6 +77,26 @@ test("a canceled or superseded load does not publish results", async () => {
   let published = false;
   await loadGitlab(config, async () => json({ id: 123, username: "alice" }), emptySnapshot(), () => { published = true; }, () => false);
   assert.equal(published, false);
+});
+
+test("each MR section groups by repository after filtering and keeps the selected order", () => {
+  const android = "rw/mobile/autoru-android", bazel = "rw/bazel-monorepo";
+  const row = (id, path, updated, title = "Fix") => ({
+    id, path, updated, title, username: "alice", author: "Alice", branch: "", reference: `!${id}`, comments: 0,
+  });
+  const snapshot = {
+    authored: [row(1, android, 1), row(2, bazel, 5), row(3, android, 4)],
+    review: [row(4, android, 3), row(5, bazel, 2)], username: "me",
+  };
+  const ids = result => result.groups.map(group => groupByRepository(group.rows)
+    .map(repo => [displayRepository(repo.path, "rw"), repo.rows.map(row => row.id)]));
+  assert.deepEqual(ids(projectRequests(snapshot)), [
+    [["bazel-monorepo", [2]], ["mobile/autoru-android", [3, 1]]],
+    [["mobile/autoru-android", [4]], ["bazel-monorepo", [5]]],
+  ]);
+  assert.deepEqual(ids(projectRequests(snapshot, { search: "fix", scope: "authored", repository: android, sort: "oldest" })), [
+    [["mobile/autoru-android", [1, 3]]],
+  ]);
 });
 
 test("review status is per reviewer in the review section; merge readiness deduplicates checks", () => {

@@ -3,12 +3,13 @@ import { h_flex, v_flex } from "gpui-base";
 import { agents, closeOverlay, exec, home, knownAgents, layout, notify, openOverlay, panes, pickFolder, props, run, shared, spaces, theme, window } from "herdr";
 import { activeProject, AGENT_CHOICES, launchAgent } from "./project.js";
 import { TRACKER } from "./gitlab.js";
-import { GitlabPage, GitlabSettings, Picker, attentionBadge, openLink } from "./mr-view.js";
+import { GitlabPage, GitlabSettings, MergeRequestMenu, Picker, attentionBadge, openLink } from "./mr-view.js";
 import { MOD, activePage, button, findLayoutNode, icon, rule, showPage } from "./ui.js";
 
 const project = () => activeProject(spaces(), panes());
 const reportError = (title, error) => notify({ title, level: "error", body: error?.message ?? String(error) });
 const statusRank = { blocked: 3, done: 2, working: 1 };
+const SIDEBAR_WIDTH = 320;
 
 function tabTitle(tab, pane) {
   const program = pane?.program;
@@ -21,7 +22,7 @@ function tabTitle(tab, pane) {
 
 export default class CodriveProject extends View {
   init(input, cx) {
-    this.width = 286;
+    this.width = SIDEBAR_WIDTH;
     this.collapsed = new Set();
     this.expanded = new Set();
     this.view = props()?.view ?? input?.view ?? "sidebar";
@@ -132,26 +133,29 @@ export default class CodriveProject extends View {
       if (!lead.has(pane.tab) || (pane.program?.agent && !lead.get(pane.tab).program?.agent)) lead.set(pane.tab, pane);
     }
     const action = (id, title, glyph, onClick, selected = false, count = 0) => {
-      const row = button(id, title, onClick, { glyph, selected, compact, height: 35, hint: count ? `${title}: ${count}` : title })
-        .font_semibold().text_size(14).min_w(0).flex_1();
+      const row = button(id, title, onClick, { glyph, selected, compact, height: 39, hint: count ? `${title}: ${count}` : title })
+        .font_semibold().text_size(15).min_w(0).flex_1();
       if (!compact && count) row.child(h_flex().ml_auto().px(6).h(18).rounded(9).items_center().bg(t.accent).text_color("#ffffff").text_size(11).child(count > 99 ? "99+" : String(count)));
       return row;
     };
     const sidebar = v_flex().size_full().min_h(0).bg(t.chrome)
       .on_size_change((size, cx) => { if (size.width !== this.width) { this.width = size.width; cx.notify(); } })
-      .child(div().h(window()?.platform === "macos" ? 37 : 12).flex_none())
-      .child(h_flex().px(compact ? 4 : 13).h(36).items_center().gap(2).flex_none()
-        .when(!compact, el => el.child(div().flex_1().pl(4).font_semibold().text_size(18).text_color(t.foreground).child("Codrive")))
+      .child(div().h(window()?.platform === "macos" ? 44 : 12).flex_none())
+      .child(h_flex().px(compact ? 4 : 14).h(41).items_center().gap(2).flex_none()
+        .when(!compact, el => el.child(div().flex_1().pl(5).font_semibold().text_size(21).text_color(t.foreground).child("Codrive")))
         .child(button("collapse", compact ? "Развернуть панель" : "Свернуть панель",
-          () => run("layout.resize", { id: "sidebar", px: compact ? (this.wideWidth ?? 286) : ((this.wideWidth = Math.round(this.width)), 68) }),
+          () => {
+            if (!compact) this.wideWidth = Math.round(this.width);
+            run("layout.resize", { id: "sidebar", px: compact ? (this.wideWidth ?? SIDEBAR_WIDTH) : 68 });
+          },
           { glyph: "panel-left", compact: true }))
         .child(button("timeline", this.inbox ? "Показать проекты" : "Лента чатов", (_e, cx) => {
           this.inbox = !this.inbox; cx.notify();
         }, { glyph: "bell", compact: true, selected: this.inbox })
           .when(Boolean(hasAttention), el => el.child(div().size(6).rounded(3).bg(waiting ? t.blocked : t.accent)))));
-    sidebar.child(v_flex().px(7).pt(7).pb(12).gap(1).flex_none()
+    sidebar.child(v_flex().px(7).pt(10).pb(13).gap(1).flex_none()
       .child(h_flex().gap(1).child(action("new-chat", "Новый чат", "square-pen", () => this.launchMenu()))
-        .when(!compact, el => el.child(button("no-project", "Новый чат без проекта", () => this.launchMenu(true), { glyph: "message", compact: true, height: 35 }))))
+        .when(!compact, el => el.child(button("no-project", "Новый чат без проекта", () => this.launchMenu(true), { glyph: "message", compact: true, height: 39 }))))
       .child(action("tasks-nav", "Задачи", "checklist", () => showPage("tasks"), page === "tasks"))
       .child(action("gitlab-nav", "Merge Requests", "gitlab", () => showPage("gitlab"), page === "gitlab", badge)));
     sidebar.child(div().mx(compact ? 5 : 14).child(rule()));
@@ -247,6 +251,7 @@ export default class CodriveProject extends View {
     if (view === "gitlab") return this.page?.render() ?? div();
     if (view === "tasks") return this.renderTasks();
     if (view === "gitlab-settings") return this.settings?.render() ?? div();
+    if (view === "mr-actions") return MergeRequestMenu();
     if (view === "pick") return Picker();
     if (view === "project" || view === "launch") return this.renderMenu(view);
     return div();

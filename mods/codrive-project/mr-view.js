@@ -2,7 +2,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState } from "gpui-base";
 import { checking, closeOverlay, exec, notify, openOverlay, props, setShared, shared, theme, window } from "herdr";
 import { loadAttention } from "./attention.js";
-import { DEFAULT_GITLAB, SCOPES, SORTS, TRACKER, emptySnapshot, externalURL, gitlabConfig, loadGitlab, mergeReadiness, projectRequests, reviewState } from "./gitlab.js";
+import { DEFAULT_GITLAB, SCOPES, SORTS, TRACKER, displayRepository, emptySnapshot, externalURL, gitlabConfig, groupByRepository, loadGitlab, mergeReadiness, projectRequests, reviewState } from "./gitlab.js";
 import { MOD, activePage, button, icon, rule } from "./ui.js";
 
 const CONFIG = "codrive.gitlab.config";
@@ -23,15 +23,8 @@ export function attentionBadge() {
 export function openLink(value, cx, host) {
   const url = externalURL(value, host);
   if (!url) return;
-  cx.spawn(async () => {
-    try {
-      const os = window()?.platform;
-      const command = os === "macos" ? "open" : os === "windows" ? "rundll32.exe" : "xdg-open";
-      const args = os === "windows" ? ["url.dll,FileProtocolHandler", url] : [url];
-      const result = await exec(command, args, { on: null, timeout: 5000 });
-      if (result.code !== 0) throw new Error("open");
-    } catch { notify({ title: "Не удалось открыть ссылку", level: "error" }); }
-  });
+  try { cx.open_url(url); }
+  catch { notify({ title: "Не удалось открыть ссылку", level: "error" }); }
 }
 
 const menu = (kind, width, items) => openOverlay({
@@ -49,10 +42,28 @@ export function Picker() {
     }).w_full().flex_none()));
 }
 
-function field(id, state) {
+export function MergeRequestMenu() {
+  const { url: rawURL, issue, overlay } = props();
+  const url = externalURL(rawURL, config().host);
+  const task = /^[A-Z][A-Z0-9]+-[0-9]+$/.test(issue ?? "") ? `${TRACKER}/${issue}` : null;
+  const row = (id, name, glyph, action) => button(id, name, (_e, cx) => {
+    action(cx);
+    closeOverlay(overlay);
+  }, { glyph }).w_full().flex_none();
+  return v_flex().size_full().p(6).bg(theme().popover).overflow_y_scrollbar()
+    .when(Boolean(url), el => el.child(row("open-mr-link", "Открыть в GitLab", "gitlab", cx => openLink(url, cx, config().host)))
+      .child(row("copy-mr-link", "Копировать ссылку на MR", "file-text", cx => {
+        cx.write_to_clipboard(url);
+        notify({ title: "Ссылка скопирована" });
+      })))
+    .when(Boolean(task), el => el.child(row("open-issue-link", `Открыть ${issue}`, "checklist", cx => openLink(task, cx))));
+}
+
+function field(id, state, framed = true) {
   const t = theme();
-  return Input.new(state).id(id).h(32).px(8).rounded(6).border_1().border_color(t.border)
-    .bg(t.surface).text_size(13).text_color(t.foreground);
+  return Input.new(state).id(id).h(32).px(framed ? 8 : 4).rounded(6)
+    .when(framed, el => el.border_1().border_color(t.border))
+    .bg(t.surface).text_size(14).text_color(t.foreground);
 }
 
 export class GitlabSettings {
@@ -171,7 +182,7 @@ export class GitlabPage {
 
   filters(projection) {
     const t = theme(), { group } = config();
-    const display = path => path.startsWith(`${group}/`) ? path.slice(group.length + 1) : path;
+    const display = path => displayRepository(path, group);
     const sizes = this.width >= 695;
     const scopes = h_flex().rounded(6).bg(t.raised).flex_none().gap(2).children(SCOPES.map(([id, name]) =>
       button(`scope-${id}`, `${name} ${projection.counts[id]}`, (_e, cx) => { this.scope = id; cx.notify(); }, {
@@ -212,33 +223,46 @@ export class GitlabPage {
     const readiness = section === "authored" ? mergeReadiness(mr) : null;
     const meta = [mr.path, mr.reference, section === "review" && mr.author].filter(Boolean).join("  ·  ");
     const goto = (_e, cx) => openLink(mr.url, cx, host);
-    const status = v_flex().w(130).flex_none().gap(3);
+    const hasActions = Boolean(mr.url || mr.issue);
+    const actions = (_e, cx) => {
+      cx.stop_propagation();
+      openOverlay({
+        mod: MOD, kind: "popup", width: 242, height: 12 + (mr.url ? 60 : 0) + (mr.issue ? 30 : 0),
+        props: { view: "mr-actions", url: mr.url, issue: mr.issue },
+      });
+    };
+    const wide = this.width >= 780;
+    const status = v_flex().w(wide ? 155 : 115).flex_none().gap(4);
     if (state) status.child(h_flex().gap(5).items_center()
       .child(icon(state[2], tones[state[1]], 12)).child(label(state[0], t.muted, 12)));
     if (readiness) status.child(h_flex().gap(5).items_center().tooltip(readiness.problems.join("\n") || readiness.label)
       .child(icon(readiness.tone === "danger" ? "x" : readiness.tone === "success" ? "check" : "minus", tones[readiness.tone], 12))
       .child(label(readiness.label, t.muted, 12)));
     return v_flex().id(`mr-${mr.id}`).w_full().flex_none()
-      .child(h_flex().w_full().h(65).gap(10).pl(19).pr(17).items_center().hover(s => s.bg(t.hover))
-        .child(div().w(8).flex_none()
+      .child(h_flex().w_full().h(72).gap(wide ? 13 : 7).pl(wide ? 26 : 10).pr(wide ? 22 : 8).items_center().hover(s => s.bg(t.hover))
+        .when(Boolean(mr.url), el => el.cursor_pointer().on_click(goto))
+        .when(hasActions, el => el.on_mouse_down("right", actions))
+        .child(div().w(wide ? 14 : 7).flex_none()
           .when(this.attention.some(entry => entry.mr.id === mr.id), el => el.child(div().size(6).rounded(3).bg(t.accent))))
         .child(icon(mr.draft ? "square-pen" : "pull", mr.conflicts ? tones.danger : t.muted, 14))
-        .child(v_flex().gap(3).flex_1().min_w(0)
-          .child(label(mr.title, t.foreground, 14).font_semibold().id(`mr-title-${mr.id}`).tooltip(mr.title)
-            .when(Boolean(mr.url), el => el.cursor_pointer().on_click(goto)))
+        .child(v_flex().gap(4).flex_1().min_w(0)
+          .child(label(mr.title, t.foreground, 16).font_semibold().id(`mr-title-${mr.id}`).tooltip(mr.title))
           .child(h_flex().items_center().min_w(0).gap(6)
             .child(label(meta, t.muted, 12))
             .when(Boolean(mr.issue), el => el.child(label(mr.issue, t.muted, 12).id(`mr-issue-${mr.id}`)
               .max_w(150).flex_none().cursor_pointer().hover(s => s.text_color(t.accent))
-              .tooltip(`Открыть ${mr.issue} в Трекере`).on_click((_e, cx) => openLink(`${TRACKER}/${mr.issue}`, cx))))))
+              .tooltip(`Открыть ${mr.issue} в Трекере`).on_click((_e, cx) => {
+                cx.stop_propagation();
+                openLink(`${TRACKER}/${mr.issue}`, cx);
+              })))))
         .child(status)
-        .when(this.width >= 550, el => el.child(h_flex().w(44).justify_end().items_center().gap(4).flex_none()
+        .when(this.width >= 550, el => el.child(h_flex().w(wide ? 56 : 37).justify_end().items_center().gap(4).flex_none()
           .when(mr.comments > 0, item => item.child(icon("message", t.muted, 13)).child(label(String(mr.comments), t.muted, 12)))))
-        .when(this.width >= 650, el => el.child(h_flex().w(72).justify_end().flex_none().child(label(relativeDate(mr.updated), t.muted, 12))))
-        .child(button(`mr-open-${mr.id}`, `Открыть ${mr.reference} в GitLab`, goto, {
-          glyph: "chevron-right", compact: true, enabled: Boolean(mr.url),
+        .when(this.width >= 650, el => el.child(h_flex().w(wide ? 82 : 65).justify_end().flex_none().child(label(relativeDate(mr.updated), t.muted, 12))))
+        .child(button(`mr-actions-${mr.id}`, `Действия с ${mr.reference}`, actions, {
+          glyph: "more", compact: true, enabled: hasActions,
         })))
-      .child(div().ml(52).h(1).bg(t.border));
+      .child(div().ml(wide ? 75 : 40).h(1).bg(t.border));
   }
 
   render() {
@@ -251,9 +275,12 @@ export class GitlabPage {
       .filter(([id]) => id !== "account" && (this.scope === "all" || this.scope === id));
     return v_flex().size_full().min_h(0).min_w(0).bg(t.canvas).text_color(t.foreground)
       .on_size_change((size, cx) => { if (this.width !== size.width) { this.width = size.width; cx.notify(); } })
-      .child(h_flex().h(52).px(22).gap(8).items_center().flex_none().border_b(1).border_color(t.border)
-        .child(label("Merge Requests", t.foreground, 15).font_semibold().flex_1())
-        .child(field("mr-search", this.search).accessibility_label("Поиск MR").w(this.width >= 650 ? 270 : 145).min_w(65))
+      .child(h_flex().h(58).px(28).gap(8).items_center().flex_none().border_b(1).border_color(t.border)
+        .child(label("Merge Requests", t.foreground, 17).font_semibold().flex_1())
+        .child(h_flex().w(this.width >= 650 ? 292 : 158).min_w(65).h(36).px(8).gap(4).items_center()
+          .rounded(7).border_1().border_color(t.border).bg(t.surface)
+          .child(icon("search", t.muted, 15))
+          .child(field("mr-search", this.search, false).accessibility_label("Поиск MR").min_w(0).flex_1()))
         .child(button("mr-refresh", this.loading ? "Обновление…" : "Обновить Merge Requests", (_e, cx) => this.refresh(cx), {
           glyph: this.loading ? "clock" : "spinner", compact: true, enabled: !this.loading,
         }))
@@ -273,6 +300,11 @@ export class GitlabPage {
         .children(projection.groups.filter(group => group.rows.length).map(group => v_flex().id(`group-${group.id}`).w_full().flex_none()
           .child(div().px(12).py(13).border_b(1).border_color(t.border).text_size(12).text_color(t.muted).font_semibold()
             .child(`${group.label.toUpperCase()} · ${group.rows.length}`))
-          .children(group.rows.map(mr => this.row(mr, group.id))))));
+          .children(groupByRepository(group.rows).map(repo => v_flex().id(`${group.id}-${repo.path}`).w_full().flex_none()
+            .child(h_flex().h(32).px(16).gap(7).items_center().bg(t.surface).border_b(1).border_color(t.border)
+              .child(icon("folder", t.muted, 14))
+              .child(label(`${displayRepository(repo.path, config().group)} · ${repo.rows.length}`, t.muted, 12)
+                .font_semibold().tooltip(repo.path)))
+            .children(repo.rows.map(mr => this.row(mr, group.id))))))));
   }
 }
